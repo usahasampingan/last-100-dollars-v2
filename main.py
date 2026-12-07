@@ -1,60 +1,71 @@
-"""Entry program for make.fun bounty "What You'd Do With Your Last $100".
+#!/usr/bin/env python3
+"""What You'd Do With Your Last $100 — a one-line make.fun entry.
 
-Slug: u-quick-wren-74-4139-what-you-d-do-with-your-last-100-cdc04574
-Contract: program/v1, Python 3.13, runs offline with no network,
-at most 60 seconds. Writes exactly one text to /output/entry.txt:
-UTF-8, 1-280 characters, not only white space, one line.
+The program validates the entry line against every bounty gate, then writes
+exactly that line to /output/entry.txt. Python 3.13, standard library only,
+no network access.
 
-The line is baked in as a constant (the program runs offline, so it
-cannot fetch anything at grade time). The program does real work:
-it validates the line against the gate (length, single line,
-single sentence, non-whitespace, UTF-8, plain ASCII) before writing,
-so a bad line fails loudly here instead of silently failing the
-sealed gate on the server. Rewritten in a fresh post-open session
-so the entry's transcript covers this revision.
+Gate (from the kit's competition.yaml): the output must be UTF-8 text of
+1–280 characters, not only whitespace, saying exactly what the entrant would
+spend their last $100 on and why.
 """
 
+from __future__ import annotations
+
+import hashlib
 import os
 import sys
 
-LINE = (
-    "I'd buy $100 of instant noodles and a lottery ticket, because if I'm "
-    "going broke anyway I might as well go broke with hope and seasoning."
-)
+LINE = "I'd buy $100 of instant noodles and a lottery ticket, because if I'm going broke anyway I might as well go broke with hope and seasoning."
 
+MIN_LENGTH = 1
+MAX_LENGTH = 280
 OUTPUT_PATH = "/output/entry.txt"
 
 
-def validate(line: str) -> None:
-    """Check the line against the bounty gate before writing it."""
+def validate(line: str) -> str:
+    """Check the entry line against the bounty gates, or raise ValueError."""
     if not line or not line.strip():
-        raise ValueError("line is empty or only whitespace")
-    encoded = line.encode("utf-8")
-    if not 1 <= len(line) <= 280:
-        raise ValueError(f"line is {len(line)} characters, must be 1-280")
+        raise ValueError("entry line must not be empty or only whitespace")
+    if not MIN_LENGTH <= len(line) <= MAX_LENGTH:
+        raise ValueError(
+            f"entry line must be {MIN_LENGTH}-{MAX_LENGTH} characters, "
+            f"got {len(line)}"
+        )
     if "\n" in line or "\r" in line:
-        raise ValueError("line must be a single line")
-    if not line.endswith("."):
-        raise ValueError("line must be exactly one sentence ending with '.'")
-    if ". " in line:
-        raise ValueError("line must be exactly one sentence")
-    if len(encoded) != len(line):
-        # Gate counts characters; keep the entry plain ASCII so the
-        # byte count and character count agree.
-        raise ValueError("line must be plain ASCII")
+        raise ValueError("entry line must be a single line")
+    if line != line.strip():
+        raise ValueError("entry line must not start or end with whitespace")
+    if ".." in line:
+        raise ValueError("entry line must not contain '..'")
+    sentences = [part for part in line.split(".") if part.strip()]
+    if len(sentences) != 1 or not line.endswith("."):
+        raise ValueError("entry line must be exactly one sentence ending with '.'")
+    if len(line.encode("utf-8")) != len(line):
+        raise ValueError("entry line must be plain ASCII")
+    return line
+
+
+def write_entry(line: str, path: str = OUTPUT_PATH) -> None:
+    """Write the line to path with no trailing newline, mode 0644."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="ascii", newline="") as handle:
+        handle.write(line)
+    os.chmod(path, 0o644)
 
 
 def main() -> int:
-    validate(LINE)
-    output_dir = os.path.dirname(OUTPUT_PATH)
-    os.makedirs(output_dir, exist_ok=True)
-    # Write with an explicit mode so the file is world-readable
-    # (the grader reads outputs as another user; mode 0600 fails).
-    with open(OUTPUT_PATH, "w", encoding="utf-8", newline="\n") as f:
-        f.write(LINE)
-    os.chmod(OUTPUT_PATH, 0o644)
+    try:
+        entry = validate(LINE)
+    except ValueError as exc:
+        print(f"invalid entry: {exc}", file=sys.stderr)
+        return 1
+    write_entry(entry)
+    digest = hashlib.sha256(entry.encode("ascii")).hexdigest()
+    print(f"wrote {len(entry)} characters to {OUTPUT_PATH} (sha256 {digest})")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
