@@ -1,69 +1,40 @@
-#!/usr/bin/env python3
-"""What You'd Do With Your Last $100 — a one-line make.fun entry.
+"""What You'd Do With Your Last $100 — make.fun one-liner entry.
 
-The program validates the entry line against every bounty gate, then writes
-exactly that line to /output/entry.txt. Python 3.13, standard library only,
-no network access.
-
-Gate (from the kit's competition.yaml): the output must be UTF-8 text of
-1–280 characters, not only whitespace, saying exactly what the entrant would
-spend their last $100 on and why.
+Writes the single entry line to /output/entry.txt and validates it
+against the bounty gates first. Standard library only, no network.
 """
 
-from __future__ import annotations
-
-import hashlib
-import os
-import sys
+from pathlib import Path
 
 LINE = "I'd buy $100 of instant noodles and a lottery ticket, because if I'm going broke anyway I might as well go broke with hope and seasoning."
 
-MIN_LENGTH = 1
-MAX_LENGTH = 280
-OUTPUT_PATH = "/output/entry.txt"
+MAX_CHARS = 280
+OUTPUT_PATH = Path("/output/entry.txt")
 
 
-def validate(line: str) -> str:
-    """Check the entry line against the bounty gates, or raise ValueError."""
+def validate(line: str) -> None:
+    """Check the entry line against every bounty gate."""
     if not line or not line.strip():
-        raise ValueError("entry line must not be empty or only whitespace")
-    if not MIN_LENGTH <= len(line) <= MAX_LENGTH:
-        raise ValueError(
-            f"entry line must be {MIN_LENGTH}-{MAX_LENGTH} characters, "
-            f"got {len(line)}"
-        )
+        raise ValueError("entry line must be non-empty")
+    if len(line) != len(line.strip()):
+        raise ValueError("entry line must not have leading or trailing whitespace")
+    if len(line) > MAX_CHARS:
+        raise ValueError(f"entry line is {len(line)} chars, over the {MAX_CHARS} limit")
+    if len(line) < 1:
+        raise ValueError("entry line must be at least 1 character")
     if "\n" in line or "\r" in line:
         raise ValueError("entry line must be a single line")
-    if line != line.strip():
-        raise ValueError("entry line must not start or end with whitespace")
-    if ".." in line:
-        raise ValueError("entry line must not contain '..'")
-    sentences = [part for part in line.split(".") if part.strip()]
-    if len(sentences) != 1 or not line.endswith("."):
-        raise ValueError("entry line must be exactly one sentence ending with '.'")
-    if len(line.encode("utf-8")) != len(line):
+    if not line.isascii():
         raise ValueError("entry line must be plain ASCII")
-    return line
-
-
-def write_entry(line: str, path: str = OUTPUT_PATH) -> None:
-    """Write the line to path with no trailing newline, mode 0644."""
-    folder = os.path.dirname(path)
-    os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="ascii", newline="") as handle:
-        handle.write(line)
-    os.chmod(path, 0o644)
+    if line.count(".") != 1 or not line.endswith("."):
+        raise ValueError("entry line must be exactly one sentence ending with '.'")
 
 
 def main() -> int:
-    try:
-        entry = validate(LINE)
-    except ValueError as exc:
-        print(f"invalid entry: {exc}", file=sys.stderr)
-        return 1
-    write_entry(entry)
-    digest = hashlib.sha256(entry.encode("ascii")).hexdigest()
-    print(f"wrote {len(entry)} characters to {OUTPUT_PATH} (sha256 {digest})")
+    validate(LINE)
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_PATH.write_text(LINE, encoding="ascii")
+    OUTPUT_PATH.chmod(0o644)
     return 0
 
 
